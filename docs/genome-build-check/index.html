@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>genome-build-check · ClawBio</title>
+<meta name="description" content="genome-build-check is a ClawBio skill that tells whether a human VCF uses GRCh37 or GRCh38, shows its evidence, and says so when it cannot tell.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b0f14">
+<meta property="og:title" content="genome-build-check · ClawBio">
+<meta property="og:description" content="Know your genome build. Don't guess. Evidence-based GRCh37 / GRCh38 detection for human VCFs.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.classList.add('js');</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="#top" aria-label="genome-build-check, top of page"><span class="mark" aria-hidden="true"></span>genome-build-check</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav id="nav" aria-label="Sections">
+      <a href="#problem">Problem</a>
+      <a href="#how">How it works</a>
+      <a href="#results">Results</a>
+      <a href="#demo">Demonstration</a>
+      <a href="#testing">Testing</a>
+      <a href="#limits">Limitations</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero" id="top">
+  <div class="wrap">
+    <p class="eyebrow">ClawBio Hackathon · Doha · skill for human VCF files</p>
+    <h1>Know your genome build.<br><span class="soft">Don't guess.</span></h1>
+    <p class="lead">A lightweight Python skill that identifies whether a VCF file uses GRCh37 or GRCh38, with transparent evidence and explicit uncertainty handling.</p>
+    <p class="cta">
+      <a class="btn primary" href="https://github.com/ClawBio/ClawBio/pull/1083" rel="noopener">View GitHub Pull Request</a>
+      <a class="btn" href="#how">Explore How It Works</a>
+    </p>
+    <ul class="stats" aria-label="Project highlights">
+      <li><strong>17</strong><span>automated tests</span></li>
+      <li><strong>14</strong><span>official CI checks passed</span></li>
+      <li><strong>3.12 · 3.13 · 3.14</strong><span>Python versions</span></li>
+      <li><strong>0</strong><span>additional dependencies</span></li>
+      <li><strong>ClawBio</strong><span>part of the ecosystem</span></li>
+    </ul>
+  </div>
+</section>
+
+<section id="problem" class="reveal">
+  <div class="wrap">
+    <p class="eyebrow">The problem</p>
+    <h2>A coordinate means nothing without its reference.</h2>
+    <div class="cols">
+      <div>
+        <p>Every variant in a VCF is a position on a reference assembly. The same chromosome has a different length, and the same locus a different position, in GRCh37 and GRCh38. Annotate a GRCh37 file as if it were GRCh38 and the positions are simply wrong, often <em>without any error message</em>.</p>
+        <p>Many tools therefore ask for the build, or infer it from a narrow set of markers. Inside ClawBio today, <code>clinical-variant-reporter</code> takes the build as a flag (<code>--assembly</code>, default GRCh38) and <code>pharmgx-reporter</code> infers it from five pharmacogene positions only.</p>
+        <p>There is no general check to run first on any human VCF. That is the gap this skill fills.</p>
+      </div>
+      <aside class="card fact" aria-label="Example">
+        <h3>Same chromosome, two lengths</h3>
+        <table>
+          <caption class="sr">Length of chromosome 1 in each build</caption>
+          <thead><tr><th scope="col">Build</th><th scope="col" class="num">chr1 length (bases)</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">GRCh37 (hg19)</th><td class="num">249,250,621</td></tr>
+            <tr><th scope="row">GRCh38 (hg38)</th><td class="num">248,956,422</td></tr>
+          </tbody>
+        </table>
+        <p class="note">Source: UCSC <code>hg19.chrom.sizes</code> and <code>hg38.chrom.sizes</code>.</p>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<section id="how" class="reveal">
+  <div class="wrap">
+    <p class="eyebrow">How it works</p>
+    <h2>Three kinds of evidence, one explicit decision.</h2>
+    <p class="sub">The skill reads the VCF header and records, weighs the evidence by rule, and returns a verdict together with the reasons behind it.</p>
+
+    <ol class="evidence">
+      <li class="card">
+        <span class="tag strong">Strong evidence</span>
+        <h3>Chromosome lengths</h3>
+        <p>Contig lengths declared in the header (<code>##contig</code>) are compared with the published GRCh37 and GRCh38 values for chromosomes 1–22, X and Y.</p>
+      </li>
+      <li class="card">
+        <span class="tag rule">Can only rule out</span>
+        <h3>Variant position bounds</h3>
+        <p>A position beyond the end of a chromosome rules that build out. It cannot prove the other one, because other assemblies exist.</p>
+      </li>
+      <li class="card">
+        <span class="tag weak">Supporting only</span>
+        <h3>Header reference text</h3>
+        <p><code>##reference</code> and <code>##assembly</code> text can only raise a contradiction. It is often stale after reprocessing, so it never produces a call by itself.</p>
+      </li>
+    </ol>
+
+    <div class="flow-arrow" aria-hidden="true"></div>
+
+    <div class="engine card">
+      <h3>Decision engine</h3>
+      <p>Deterministic rules, no scoring, no machine learning. Mitochondrial contigs and scaffolds are ignored, and <code>chr1</code> and <code>1</code> are treated alike.</p>
+      <div class="table-wrap">
+      <table>
+        <caption class="sr">Decision rules</caption>
+        <thead><tr><th scope="col">Evidence</th><th scope="col">Verdict</th></tr></thead>
+        <tbody>
+          <tr><td>All header contig lengths match one build and nothing contradicts it</td><td><span class="pill p37">GRCh37</span> or <span class="pill p38">GRCh38</span></td></tr>
+          <tr><td>Lengths match both builds, or some match one build and others match neither</td><td><span class="pill pcf">Conflicting</span></td></tr>
+          <tr><td>Lengths match one build, but a position runs past its chromosome end or the header text names the other build</td><td><span class="pill pcf">Conflicting</span></td></tr>
+          <tr><td>No length matches either build, including a header with no <code>##contig</code> lines</td><td><span class="pill pin">Indeterminate</span></td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="results" class="reveal">
+  <div class="wrap">
+    <p class="eyebrow">Possible outcomes</p>
+    <h2>Four answers. One of them is "I can't tell."</h2>
+    <div class="grid4">
+      <article class="card out o37"><span class="glyph" aria-hidden="true">37</span><h3>GRCh37</h3><p>Reference build identified as GRCh37.</p></article>
+      <article class="card out o38"><span class="glyph" aria-hidden="true">38</span><h3>GRCh38</h3><p>Reference build identified as GRCh38.</p></article>
+      <article class="card out oin"><span class="glyph" aria-hidden="true">?</span><h3>Indeterminate</h3><p>There is insufficient evidence to identify the reference build.</p></article>
+      <article class="card out ocf"><span class="glyph" aria-hidden="true">≠</span><h3>Conflicting</h3><p>The available evidence contradicts itself.</p></article>
+    </div>
+    <p class="callout">The tool does not guess. It reports the evidence.</p>
+  </div>
+</section>
+
+<section id="demo" class="reveal">
+  <div class="wrap">
+    <p class="eyebrow">Demonstration</p>
+    <h2>Six examples: four synthetic, two real public files.</h2>
+    <p class="sub">The synthetic files ship with the skill. Output shown for them is the actual report from running <code>--demo</code>. The two public examples use <strong>only the beginning of each file</strong> (about the first 1.5 MB, cut at a complete line), not the complete datasets.</p>
+
+    <div class="tabs" data-tabs>
+      <div role="tablist" aria-label="Demonstration files">
+        <button role="tab" id="t1" aria-controls="p1" aria-selected="true" type="button">Synthetic GRCh37</button>
+        <button role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1" type="button">Synthetic GRCh38</button>
+        <button role="tab" id="t3" aria-controls="p3" aria-selected="false" tabindex="-1" type="button">Conflicting</button>
+        <button role="tab" id="t4" aria-controls="p4" aria-selected="false" tabindex="-1" type="button">Indeterminate</button>
+        <button role="tab" id="t5" aria-controls="p5" aria-selected="false" tabindex="-1" type="button">1000 Genomes</button>
+        <button role="tab" id="t6" aria-controls="p6" aria-selected="false" tabindex="-1" type="button">Genome in a Bottle</button>
+      </div>
+
+      <div role="tabpanel" id="p1" aria-labelledby="t1" class="panel card">
+        <h3><code>synthetic_grch37.vcf</code> <span class="pill p37">GRCh37</span></h3>
+        <p>Header lengths for chromosomes 1 and 2 match GRCh37. Nothing contradicts them.</p>
+        <p class="why">Reason reported: <em>Every primary contig length in the header matches GRCh37.</em></p>
+        <div class="table-wrap"><table>
+          <caption>Evidence from the bundled demo (synthetic data)</caption>
+          <thead><tr><th scope="col">Evidence</th><th scope="col">Build</th><th scope="col">Chromosomes / value</th></tr></thead>
+          <tbody>
+            <tr><td>contig_length_match</td><td>GRCh37</td><td>1,2</td></tr>
+            <tr><td>position_past_end</td><td>GRCh37</td><td>–</td></tr>
+            <tr><td>header_text</td><td>GRCh37</td><td>–</td></tr>
+            <tr><td>contig_length_match</td><td>GRCh38</td><td>–</td></tr>
+            <tr><td>position_past_end</td><td>GRCh38</td><td>–</td></tr>
+            <tr><td>header_text</td><td>GRCh38</td><td>–</td></tr>
+            <tr><td>contig_length_unknown</td><td>neither</td><td>–</td></tr>
+          </tbody></table></div>
+      </div>
+
+      <div role="tabpanel" id="p2" aria-labelledby="t2" class="panel card" hidden>
+        <h3><code>synthetic_grch38.vcf</code> <span class="pill p38">GRCh38</span></h3>
+        <p>Header lengths for chromosomes 1 and 2 match GRCh38. Nothing contradicts them.</p>
+        <p class="why">Reason reported: <em>Every primary contig length in the header matches GRCh38.</em></p>
+        <div class="table-wrap"><table>
+          <caption>Evidence from the bundled demo (synthetic data)</caption>
+          <thead><tr><th scope="col">Evidence</th><th scope="col">Build</th><th scope="col">Chromosomes / value</th></tr></thead>
+          <tbody>
+            <tr><td>contig_length_match</td><td>GRCh37</td><td>–</td></tr>
+            <tr><td>position_past_end</td><td>GRCh37</td><td>–</td></tr>
+            <tr><td>header_text</td><td>GRCh37</td><td>–</td></tr>
+            <tr><td>contig_length_match</td><td>GRCh38</td><td>1,2</td></tr>
+            <tr><td>position_past_end</td><td>GRCh38</td><td>–</td></tr>
+            <tr><td>header_text</td><td>GRCh38</td><td>–</td></tr>
+            <tr><td>contig_length_unknown</td><td>neither</td><td>–</td></tr>
+          </tbody></table></div>
+      </div>
+
+      <div role="tabpanel" id="p3" aria-labelledby="t3" class="panel card" hidden>
+        <h3><code>synthetic_conflicting.vcf</code> <span class="pill pcf">Conflicting</span></h3>
+        <p>The header length for chromosome 1 matches GRCh38, but a variant sits at position 249,000,000, past the end of GRCh38 chromosome 1 (248,956,422). The skill refuses to choose.</p>
+        <p class="why">Reason reported: <em>Header lengths say GRCh38, but positions run past its chromosome ends.</em></p>
+        <div class="table-wrap"><table>
+          <caption>Evidence from the bundled demo (synthetic data)</caption>
+          <thead><tr><th scope="col">Evidence</th><th scope="col">Build</th><th scope="col">Chromosomes / value</th></tr></thead>
+          <tbody>
+            <tr><td>contig_length_match</td><td>GRCh37</td><td>–</td></tr>
+            <tr><td>position_past_end</td><td>GRCh37</td><td>–</td></tr>
+            <tr><td>header_text</td><td>GRCh37</td><td>–</td></tr>
+            <tr><td>contig_length_match</td><td>GRCh38</td><td>1</td></tr>
+            <tr><td>position_past_end</td><td>GRCh38</td><td>1</td></tr>
+            <tr><td>header_text</td><td>GRCh38</td><td>–</td></tr>
+            <tr><td>contig_length_unknown</td><td>neither</td><td>–</td></tr>
+          </tbody></table></div>
+      </div>
+
+      <div role="tabpanel" id="p4" aria-labelledby="t4" class="panel card" hidden>
+        <h3><code>synthetic_no_contigs.vcf</code> <span class="pill pin">Indeterminate</span></h3>
+        <p>The header has no <code>##contig</code> lengths. The only hint is the text "GRCh37" in a <code>##reference</code> line, and header text alone is never enough for a call.</p>
+        <p class="why">Reason reported: <em>No contig length in the header matches GRCh37 or GRCh38.</em></p>
+        <div class="table-wrap"><table>
+          <caption>Evidence from the bundled demo (synthetic data)</caption>
+          <thead><tr><th scope="col">Evidence</th><th scope="col">Build</th><th scope="col">Chromosomes / value</th></tr></thead>
+          <tbody>
+            <tr><td>contig_length_match</td><td>GRCh37</td><td>–</td></tr>
+            <tr><td>position_past_end</td><td>GRCh37</td><td>–</td></tr>
+            <tr><td>header_text</td><td>GRCh37</td><td>yes</td></tr>
+            <tr><td>contig_length_match</td><td>GRCh38</td><td>–</td></tr>
+            <tr><td>position_past_end</td><td>GRCh38</td><td>–</td></tr>
+            <tr><td>header_text</td><td>GRCh38</td><td>–</td></tr>
+            <tr><td>contig_length_unknown</td><td>neither</td><td>–</td></tr>
+          </tbody></table></div>
+      </div>
+
+      <div role="tabpanel" id="p5" aria-labelledby="t5" class="panel card" hidden>
+        <h3>1000 Genomes phase 3, chrY <span class="pill p37">GRCh37</span></h3>
+        <p>A real public file whose build is known to be GRCh37. Only the <strong>beginning</strong> of <code>ALL.chrY.phase3_integrated_v2b.20130502.genotypes.vcf.gz</code> was tested. The skill called it GRCh37.</p>
+        <p class="why">Reason reported: <em>Every primary contig length in the header matches GRCh37.</em></p>
+        <pre class="code" aria-label="Header lines from the file"><code>##reference=ftp://ftp.1000genomes.ebi.ac.uk//vol1/ftp/technical/reference/phase2_reference_assembly_sequence/hs37d5.fa.gz
+##contig=&lt;ID=1,length=249250621,assembly=b37&gt;
+##contig=&lt;ID=2,length=243199373,assembly=b37&gt;</code></pre>
+        <p class="note">Actual header lines from the file (first three of the reference and contig lines).</p>
+      </div>
+
+      <div role="tabpanel" id="p6" aria-labelledby="t6" class="panel card" hidden>
+        <h3>GIAB HG001 benchmark <span class="pill p38">GRCh38</span></h3>
+        <p>A real public file whose build is known to be GRCh38. Only the <strong>beginning</strong> of <code>HG001_GRCh38_1_22_v4.2.1_benchmark.vcf.gz</code> was tested. The skill called it GRCh38.</p>
+        <p class="why">Reason reported: <em>Every primary contig length in the header matches GRCh38.</em></p>
+        <pre class="code" aria-label="Header lines from the file"><code>##contig=&lt;ID=chr1,length=248956422,assembly=human_GRCh38_no_alt_analysis_set.fasta&gt;
+##contig=&lt;ID=chr2,length=242193529,assembly=human_GRCh38_no_alt_analysis_set.fasta&gt;
+##contig=&lt;ID=chr3,length=198295559,assembly=human_GRCh38_no_alt_analysis_set.fasta&gt;</code></pre>
+        <p class="note">Actual header lines from the file (first three contig lines).</p>
+      </div>
+    </div>
+
+    <h3 class="mt">Run it yourself</h3>
+    <pre class="code" aria-label="Commands"><code># inside a ClawBio checkout
+uv run python clawbio.py run genome-build-check --demo --output demo-out
+uv run python clawbio.py run genome-build-check --input sample.vcf.gz --output out/</code></pre>
+  </div>
+</section>
+
+<section id="testing" class="reveal">
+  <div class="wrap">
+    <p class="eyebrow">Testing and validation</p>
+    <h2>Checked against sources outside the code.</h2>
+    <div class="grid3">
+      <article class="card"><h3>17 automated tests</h3><p>Written before the implementation and seen failing first. They cover each verdict, gzip input, malformed files and the demo output.</p></article>
+      <article class="card"><h3>Known-answer tests</h3><p>Expected chromosome lengths come from the published UCSC <code>hg19</code> and <code>hg38</code> <code>chrom.sizes</code> files, not from the skill's own code.</p></article>
+      <article class="card"><h3>Property-based test</h3><p>A Hypothesis test checks that adding or removing the <code>chr</code> prefix, or reordering records, never changes the verdict.</p></article>
+      <article class="card"><h3>Real public data</h3><p>The beginnings of a 1000 Genomes (GRCh37) file and a Genome in a Bottle (GRCh38) file were called correctly.</p></article>
+      <article class="card"><h3>Reruns match</h3><p>Re-running the demo gives byte-identical <code>report.md</code> and evidence table, with SHA-256 checksums written to <code>reproducibility/</code>.</p></article>
+      <article class="card"><h3>14 official CI checks</h3><p>ClawBio's own workflow passed on Python 3.12, 3.13 and 3.14: tests, skill lint, skill harness, scientific audit, CodeQL and dependency audits.</p></article>
+    </div>
+    <p class="status"><strong>Status as of 6 December 2026:</strong> the pull request is open and awaiting maintainer review. It has not been merged. <a href="https://github.com/ClawBio/ClawBio/pull/1083" rel="noopener">Pull request #1083</a></p>
+  </div>
+</section>
+
+<section id="limits" class="reveal">
+  <div class="wrap">
+    <p class="eyebrow">Limitations</p>
+    <h2>What it does not do.</h2>
+    <ul class="limits">
+      <li><strong>No header lengths, no call.</strong> A VCF without <code>##contig</code> lengths and without telling positions will usually be <em>indeterminate</em>.</li>
+      <li><strong>No REF allele check.</strong> The skill does not compare REF alleles with a reference FASTA.</li>
+      <li><strong>Lifted-over files can slip through.</strong> A file converted between builds but keeping an outdated header may not always be detected.</li>
+      <li><strong>Human only, no conversion.</strong> It does not convert coordinates and does not cover non-human or other human assemblies, which are reported as indeterminate.</li>
+    </ul>
+    <p class="callout soft">This is a preliminary quality-control check, not a complete genome validation system and not a clinical diagnostic tool. ClawBio is a research and educational tool, not a medical device.</p>
+  </div>
+</section>
+
+<section id="future" class="reveal">
+  <div class="wrap">
+    <p class="eyebrow">Future development</p>
+    <h2>Where it could go next.</h2>
+    <div class="grid3">
+      <article class="card"><h3>Reference allele validation</h3><p>Check REF alleles against FASTA files to catch lifted-over data.</p></article>
+      <article class="card"><h3>More marker evidence</h3><p>Use additional genomic markers as extra evidence when headers are missing.</p></article>
+      <article class="card"><h3>More assemblies</h3><p>Recognise further reference assemblies instead of reporting them as indeterminate.</p></article>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <p class="tagline">It doesn't guess. It shows its evidence.</p>
+    <ul>
+      <li><strong>genome-build-check</strong> · ClawBio Hackathon</li>
+      <li><a href="https://github.com/ClawBio/ClawBio" rel="noopener">GitHub repository</a></li>
+      <li><a href="https://github.com/ClawBio/ClawBio/pull/1083" rel="noopener">Pull Request #1083</a></li>
+    </ul>
+    <p class="note">Author: Mohamed Cherif · Chromosome lengths from <a href="https://hgdownload.soe.ucsc.edu/goldenPath/hg38/bigZips/hg38.chrom.sizes" rel="noopener">UCSC hg38</a> and <a href="https://hgdownload.soe.ucsc.edu/goldenPath/hg19/bigZips/hg19.chrom.sizes" rel="noopener">hg19</a>.</p>
+  </div>
+</footer>
+
+<script src="script.js" defer></script>
+</body>
+</html>
